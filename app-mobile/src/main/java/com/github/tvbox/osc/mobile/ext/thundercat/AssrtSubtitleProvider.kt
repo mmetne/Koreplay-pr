@@ -1,6 +1,10 @@
 package com.github.tvbox.osc.mobile.ext.thundercat
 
 import android.util.Log
+import com.github.tvbox.osc.mobile.extension.SubtitleCandidate
+import com.github.tvbox.osc.mobile.extension.SubtitleDownload
+import com.github.tvbox.osc.mobile.extension.SubtitleProvider
+import com.github.tvbox.osc.mobile.extension.SubtitleSearchContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.security.MessageDigest
