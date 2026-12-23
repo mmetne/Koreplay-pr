@@ -271,7 +271,7 @@ internal class AssrtSubtitleProvider : SubtitleProvider {
             .get()
             .build()
         downloadClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("assrt 文件 HTTP ${response.code}")
+            if (!response.isSuccessful) throw IOException("assrt 文件 HTTP ${response.code()}")
             val body = response.body() ?: throw IOException("assrt 文件响应为空")
             val declared = body.contentLength()
             if (declared > MAX_DOWNLOAD_BYTES) throw IOException("字幕文件超过大小上限")
@@ -306,7 +306,7 @@ internal class AssrtSubtitleProvider : SubtitleProvider {
             .get()
             .build()
         apiClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("assrt 接口 HTTP ${response.code}")
+            if (!response.isSuccessful) throw IOException("assrt 接口 HTTP ${response.code()}")
             val body = response.body()?.string().orEmpty()
             val json = try {
                 JSONObject(body)
