@@ -105,6 +105,9 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     private var subtitleGeneration = 0
     internal var externalSubtitleUrl by mutableStateOf("")
         private set
+    /** 当前外挂字幕的展示名（在线搜索/本地导入挂载时记录，面板高亮用） */
+    internal var externalSubtitleLabel by mutableStateOf("")
+        private set
     internal val externalTextTracks: List<ExternalSubtitle>
         get() = request?.let { active ->
             active.externalSubtitles.ifEmpty {
@@ -992,6 +995,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         }
         if (kind == TrackKind.Subtitle) {
             externalSubtitleUrl = ""
+            externalSubtitleLabel = ""
             subtitleView.reset()
             subtitleOn = true
             updateSubtitleVisibility()
@@ -1093,8 +1097,11 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     }
 
     /** 字幕时间轴偏移，正数延后 */
-    fun shiftSubtitle(deltaMs: Long) {
-        subtitleDelay = (subtitleDelay + deltaMs).coerceIn(-10_000L, 10_000L)
+    fun shiftSubtitle(deltaMs: Long) = setSubtitleDelay(subtitleDelay + deltaMs)
+
+    /** 直接设置字幕时间轴偏移（毫秒，正数延后）；在线字幕挂载/恢复记忆时用 */
+    fun setSubtitleDelay(delayMs: Long) {
+        subtitleDelay = delayMs.coerceIn(-10_000L, 10_000L)
         subtitleView.setSubtitleDelay(subtitleDelay.toInt())
         videoView.mediaPlayer.installedExo()?.setInternalSubtitleDelay(subtitleDelay.toInt())
     }
@@ -1664,7 +1671,12 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         boundSubtitlePlayer = player
         subtitleView.bindToMediaPlayer(player)
         if (firstBind) {
-            externalSubtitleUrl = request?.subtitle.orEmpty()
+            // 站源自带外挂字幕优先；没有时保留已恢复的记忆字幕（在线搜索/本地导入选过的）
+            val requestSubtitle = request?.subtitle.orEmpty()
+            if (requestSubtitle.isNotBlank()) {
+                externalSubtitleUrl = requestSubtitle
+                externalSubtitleLabel = ""
+            }
             if (!audioModeOverridden && media3Available && player is ExoPlayer) {
                 val info = player.trackInfo
                 audioOnly = request?.audioOnly == true || isAudioUrl(request?.url.orEmpty()) ||
@@ -1674,7 +1686,9 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         }
         val external = externalSubtitleUrl
         val externalPgs = media3Available && player is ExoPlayer && isPgsSubtitle(external)
-        if (external.isNotBlank() && !externalPgs && firstBind) selectExternalSubtitle(external)
+        if (external.isNotBlank() && !externalPgs && firstBind) {
+            selectExternalSubtitle(external, externalSubtitleLabel)
+        }
         if (ijkAvailable && player is IjkMediaPlayer) {
             player.setOnTimedTextListener { _, text ->
                 val body = text?.text ?: return@setOnTimedTextListener
@@ -1700,8 +1714,9 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         updateSubtitleVisibility()
     }
 
-    internal fun selectExternalSubtitle(url: String) {
+    internal fun selectExternalSubtitle(url: String, label: String = "") {
         externalSubtitleUrl = url
+        externalSubtitleLabel = label
         subtitleView.text = ""
         subtitleView.setSubtitlePath(url)
         subtitleOn = true
@@ -1722,6 +1737,7 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
         subtitleGeneration++
         boundSubtitlePlayer = null
         externalSubtitleUrl = ""
+        externalSubtitleLabel = ""
         subtitleOn = false
         subtitleView.reset()
         exoSubtitleView.clear()

@@ -221,9 +221,30 @@ fun PlayerHost(
     sheetAnchorTop: Dp? = null,
     /** 详情页竖屏：整块面板由页面本体平级接管，这里只剩贴着播放器的小浮层 */
     inlinePanels: Boolean = false,
+    /** 在线字幕搜索用的原名/年份（片名用 title） */
+    subtitleAlternateTitle: String = "",
+    subtitleYear: Int? = null,
     modifier: Modifier = Modifier,
 ) {
     val started = session.playState != VideoView.STATE_IDLE
+    // 同一集上次选过的在线/本地字幕自动恢复（不抢站源自带外挂字幕）
+    RememberedSubtitleEffect(
+        session = session,
+        searchContext = if (showKey.isBlank()) {
+            null
+        } else {
+            subtitleSearchContext(
+                session = session,
+                title = title,
+                alternateTitle = subtitleAlternateTitle,
+                year = subtitleYear,
+                episodes = episodes,
+                episodeIndex = episodeIndex,
+                episodeMeta = episodeMeta,
+                showKey = showKey,
+            )
+        },
+    )
     var controls by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
     var pip by remember { mutableStateOf(false) }
@@ -696,6 +717,9 @@ fun PlayerHost(
                 onDismiss = { onOpenSheet(PlayerSheet.None) },
                 showKey = showKey,
                 episodeMeta = episodeMeta,
+                subtitleTitle = title,
+                subtitleAlternateTitle = subtitleAlternateTitle,
+                subtitleYear = subtitleYear,
                 visible = sheetVisible,
                 sheetAnchorTop = sheetAnchorTop.takeUnless { fullscreen },
             )

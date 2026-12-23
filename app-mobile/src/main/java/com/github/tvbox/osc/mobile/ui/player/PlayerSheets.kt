@@ -147,6 +147,10 @@ internal fun PlayerSheets(
     episodeMeta: List<com.github.tvbox.osc.mobile.data.EpisodeMeta?> = emptyList(),
     visible: Boolean = true,
     sheetAnchorTop: Dp? = null,
+    /** 在线字幕搜索用的片名/原名/年份；空时从 session 标题推断 */
+    subtitleTitle: String = "",
+    subtitleAlternateTitle: String = "",
+    subtitleYear: Int? = null,
 ) = WithUiStyle(if (PlaybackPrefs.iosPanels()) UiStyle.MODERN else UiStyle.CLASSIC) {
     when (sheet) {
         PlayerSheet.None -> Unit
@@ -191,7 +195,20 @@ internal fun PlayerSheets(
             visible = visible,
             onDismiss = onDismiss,
         ) {
-            SubtitleSheetContent(session = session, onDismiss = onDismiss)
+            SubtitleSheetContent(
+                session = session,
+                searchContext = subtitleSearchContext(
+                    session = session,
+                    title = subtitleTitle,
+                    alternateTitle = subtitleAlternateTitle,
+                    year = subtitleYear,
+                    episodes = episodes,
+                    episodeIndex = episodeIndex,
+                    episodeMeta = episodeMeta,
+                    showKey = showKey,
+                ),
+                onDismiss = onDismiss,
+            )
         }
 
         PlayerSheet.Url -> PlayerPanel(
@@ -415,7 +432,11 @@ private fun TrackPopover(
 /** 字幕面板内容（沿用旧结构） */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SubtitleSheetContent(session: PlayerSession, onDismiss: () -> Unit) {
+private fun SubtitleSheetContent(
+    session: PlayerSession,
+    searchContext: com.github.tvbox.osc.mobile.extension.SubtitleSearchContext,
+    onDismiss: () -> Unit,
+) {
     PanelRow(title = "关闭字幕", selected = !session.subtitleOn) {
         session.showSubtitle(false)
         onDismiss()
@@ -448,6 +469,8 @@ private fun SubtitleSheetContent(session: PlayerSession, onDismiss: () -> Unit) 
             if (index != tracks.lastIndex) PanelDivider()
         }
     }
+    OnlineSubtitleSection(session = session, searchContext = searchContext, onMounted = onDismiss)
+    LocalSubtitleImportSection(session = session, searchContext = searchContext, onMounted = onDismiss)
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         ProSettingSlider(
             label = "字幕字号",
@@ -479,14 +502,23 @@ private fun SubtitleSheetContent(session: PlayerSession, onDismiss: () -> Unit) 
         }
         PanelChip("描边", session.subtitleStroke) { session.toggleSubtitleStroke() }
     }
-    PanelSection("时间轴")
+    PanelSection("时间轴（当前 ${formatSubtitleDelay(session.subtitleDelay)}，正数延后）")
     FlowRow(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         listOf(-1000 to "-1s", -500 to "-0.5s", 500 to "+0.5s", 1000 to "+1s")
-            .forEach { (ms, label) -> PanelChip(label, selected = false) { session.shiftSubtitle(ms.toLong()) } }
+            .forEach { (ms, label) ->
+                PanelChip(label, selected = false) {
+                    session.shiftSubtitle(ms.toLong())
+                    SubtitleChoiceStore.updateDelay(searchContext, session.subtitleDelay)
+                }
+            }
+        PanelChip("归零", selected = session.subtitleDelay == 0L) {
+            session.setSubtitleDelay(0)
+            SubtitleChoiceStore.updateDelay(searchContext, 0)
+        }
     }
 }
 
@@ -816,3 +848,86 @@ private fun DelayAdjustCard(
 }
 
 internal fun TrackInfoBean.label(): String = name.ifBlank { "轨道 $trackId" }
+
+private fun formatSubtitleDelay(delayMs: Long): String {
+    if (delayMs == 0L) return "0s"
+    val seconds = delayMs / 1000.0
+    return (if (delayMs > 0) "+" else "") + "%.1fs".format(seconds)
+}
+
+/**
+ * 组装在线字幕搜索上下文：片名优先用详情页传入的，季集优先 TMDB 每集元数据，
+ * 其次从集名解析（第12集 / EP12），多集时最后退化为序号+1；单集（电影）不带集号。
+ */
+internal fun subtitleSearchContext(
+    session: PlayerSession,
+    title: String,
+    alternateTitle: String,
+    year: Int?,
+    episodes: List<Pair<Int, Episode>>,
+    episodeIndex: Int,
+    episodeMeta: List<com.github.tvbox.osc.mobile.data.EpisodeMeta?>,
+    showKey: String,
+): com.github.tvbox.osc.mobile.extension.SubtitleSearchContext {
+    val rawTitle = title.ifBlank { session.title.substringBefore(" · ").trim() }
+    val meta = episodeMeta.getOrNull(episodeIndex)
+    val episodeName = episodes.firstOrNull { it.first == episodeIndex }?.second?.name
+        ?: session.episodeTitle.takeIf { it.isNotBlank() }
+    val season = meta?.seasonNumber
+        ?: parseSeason(rawTitle)
+        ?: parseSeason(episodeName)
+    val episode = meta?.episodeNumber
+        ?: parseEpisode(episodeName)
+        ?: if (episodes.size > 1 && episodeIndex >= 0) episodeIndex + 1 else null
+    return com.github.tvbox.osc.mobile.extension.SubtitleSearchContext(
+        title = cleanShowTitle(rawTitle),
+        alternateTitle = alternateTitle.trim().takeIf { it.isNotEmpty() && it != rawTitle }
+            ?.let { cleanShowTitle(it) },
+        year = year?.takeIf { it in 1900..2100 },
+        season = season,
+        episode = episode,
+        episodeName = episodeName,
+        durationMs = session.duration,
+        showKey = showKey,
+    )
+}
+
+private val ChineseNumerals = mapOf(
+    '一' to 1, '二' to 2, '三' to 3, '四' to 4, '五' to 5,
+    '六' to 6, '七' to 7, '八' to 8, '九' to 9, '十' to 10,
+)
+
+private fun parseSeason(text: String?): Int? {
+    val value = text?.trim().orEmpty()
+    if (value.isEmpty()) return null
+    Regex("""第\s*([0-9]{1,2})\s*季""").find(value)?.let { return it.groupValues[1].toInt() }
+    Regex("""第\s*([一二三四五六七八九十])\s*季""").find(value)?.let {
+        return ChineseNumerals[it.groupValues[1].first()]
+    }
+    Regex("""(?i)season\s*([0-9]{1,2})""").find(value)?.let { return it.groupValues[1].toInt() }
+    Regex("""(?i)(?<![a-z0-9])s([0-9]{1,2})e[0-9]{1,3}""").find(value)?.let {
+        return it.groupValues[1].toInt()
+    }
+    return null
+}
+
+private fun parseEpisode(text: String?): Int? {
+    val value = text?.trim().orEmpty()
+    if (value.isEmpty()) return null
+    Regex("""(?i)(?<![a-z0-9])s[0-9]{1,2}[ ._-]*e([0-9]{1,3})""").find(value)?.let {
+        return it.groupValues[1].toInt()
+    }
+    Regex("""第\s*([0-9]{1,3})\s*[集话期]""").find(value)?.let { return it.groupValues[1].toInt() }
+    Regex("""(?i)(?<![a-z0-9])ep?[ ._-]?([0-9]{1,3})(?![0-9])""").find(value)?.let {
+        return it.groupValues[1].toInt()
+    }
+    return value.toIntOrNull()?.takeIf { it in 0..999 }
+}
+
+/** 去掉片名里的季号后缀，搜索和匹配都更准 */
+private fun cleanShowTitle(title: String): String = title
+    .replace(Regex("""\s*第[一二三四五六七八九十0-9]+季\s*$"""), "")
+    .replace(Regex("""(?i)\s*season\s*[0-9]{1,2}\s*$"""), "")
+    .replace(Regex("""(?i)\s*s[0-9]{1,2}\s*$"""), "")
+    .trim()
+    .ifEmpty { title.trim() }

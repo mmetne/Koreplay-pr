@@ -1,0 +1,63 @@
+name: Build debug APK (with local extensions)
+
+# 手动触发：Actions → "Build debug APK (with local extensions)" → Run workflow
+# 推送到 main 时也会自动构建。
+# 产物：job 页面底部 Artifacts → koreplay-debug-apk，解压得到 app-universal-debug.apk
+# 说明：
+#   - debug 包自动加载源码 ext/ 目录下所有扩展（含 ext/thundercat 字幕插件）；
+#   - 使用 Android 默认 debug 签名，无需任何 secrets，可与正式版共存（包名后缀 .debug）；
+#   - 仅用于自测，不是正式发行包（正式包需要官方签名，且只加载官方签名的 .koreplugin）。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '15859902'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+          packages: platform-tools
+
+      - name: Install platform, build-tools, NDK and CMake
+        run: >-
+          sdkmanager --sdk_root="$ANDROID_HOME"
+          'platforms;android-37.0' 'build-tools;36.0.0'
+          'ndk;28.2.13676358' 'ndk;29.0.14206865' 'cmake;3.22.1'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Build universal debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew ':app-mobile:assembleUniversalDebug' --no-daemon --stacktrace --max-workers=2 \
+            "-PpythonExe=$(command -v python3)"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: koreplay-debug-apk
+          path: app-mobile/build/outputs/apk/universal/debug/*.apk
+          if-no-files-found: error

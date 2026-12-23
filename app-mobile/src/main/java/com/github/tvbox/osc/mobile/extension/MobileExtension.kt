@@ -157,6 +157,72 @@ fun interface PlaybackListener {
 class PlaySourcePreference(val sourceKey: String, val sourceName: String)
 
 /**
+ * 播放页调取字幕时传给字幕提供者的上下文。
+ *
+ * 在线站源没有本地媒体文件，只有片名、季集等元数据；[season]/[episode] 拿不到时为 null，
+ * 插件可退化为按片名（必要时加集名）搜索。 [language] 是用户想要的字幕语言（BCP 47，
+ * 如 zh-CN、zh-TW、en、ja、ko），插件负责映射到自己字幕源的语言码。
+ */
+class SubtitleSearchContext(
+    val title: String,
+    /** 原名 / 英文名 / TMDB 名等备选标题，插件可作为 fallback 查询 */
+    val alternateTitle: String? = null,
+    val year: Int? = null,
+    val season: Int? = null,
+    val episode: Int? = null,
+    val episodeName: String? = null,
+    /** 当前视频时长（毫秒），未知为 0；可用于过滤明显对不上的字幕 */
+    val durationMs: Long = 0,
+    val language: String = "zh-CN",
+    /** 换剧时变化，可用作缓存 / 记忆 key */
+    val showKey: String = "",
+    val sourceKey: String? = null,
+    val vodId: String? = null,
+    val tmdbId: String? = null,
+)
+
+/**
+ * 一条字幕候选。[id] 对本体不透明，下载时原样传回给提供它的插件；
+ * 本体只展示 [title]、[sourceLabel]、[language]、[format] 和 [detail]，由用户手动选择，
+ * 不会自动挂载第一条（在线源没有本地文件指纹，匹配只能到片名/季集这一级）。
+ */
+class SubtitleCandidate(
+    val id: String,
+    val title: String,
+    /** 候选来自哪个字幕源，如「迅雷」「SubtitleCat」 */
+    val sourceLabel: String,
+    /** 候选的语言（BCP 47 或插件自有码），未知可为空 */
+    val language: String = "",
+    /** srt / ass / ssa / vtt */
+    val format: String = "srt",
+    /** 附加说明，如匹配等级 [TITLE]、简繁、双语 */
+    val detail: String = "",
+)
+
+/**
+ * 下载好的字幕。[content] 必须是已解码的文本（插件负责 GBK/Big5/UTF-16 等编码探测与转码），
+ * 本体把它写进缓存文件后交给播放器现有的外挂字幕渲染（字号/位置/颜色/时间偏移沿用播放设置）。
+ */
+class SubtitleDownload(
+    val content: String,
+    val format: String = "srt",
+    val language: String = "",
+    val fileName: String = "",
+)
+
+/**
+ * 字幕提供者：插件登记后，播放页的字幕面板里会出现「在线字幕」搜索，
+ * 用户点选候选后本体调用 [download] 并挂载。搜索/下载在 IO 线程调用，
+ * 插件内部应自带超时与响应大小限制；抛异常视为无结果，不影响播放。
+ */
+interface SubtitleProvider {
+    val id: String
+    val label: String
+    suspend fun search(context: SubtitleSearchContext): List<SubtitleCandidate>
+    suspend fun download(candidate: SubtitleCandidate): SubtitleDownload?
+}
+
+/**
  * 外部回调链接：`koreplay://<host>/...`（debug 包为 `koreplay-debug://`）。
  * 外部浏览器授权、网页唤起 App 等场景用；本体收到后按 [host] 分给登记它的扩展。
  * [handle] 在主线程调用，返回 true 表示已处理；耗时工作自己切线程。
@@ -182,6 +248,7 @@ class ExtensionRegistry {
     private val deepLinks = ArrayList<DeepLinkHandler>()
     private val starts = ArrayList<(android.content.Context) -> Unit>()
     private val doubanSources = ArrayList<DoubanDataSource>()
+    private val subtitleProviderList = ArrayList<SubtitleProvider>()
 
     fun settingsEntry(entry: SettingsEntry) { settings += entry }
     fun page(page: ExtensionPage) { pages += page }
@@ -192,6 +259,10 @@ class ExtensionRegistry {
     fun playSource(provider: () -> PlaySourcePreference?) { playSources += provider }
     fun doubanDataSource(source: DoubanDataSource) { doubanSources += source }
     val doubanDataSource: DoubanDataSource? get() = doubanSources.firstOrNull()
+
+    /** 登记字幕提供者，播放页字幕面板按登记顺序调取（见 [SubtitleProvider]） */
+    fun subtitleProvider(provider: SubtitleProvider) { subtitleProviderList += provider }
+    val subtitleProviders: List<SubtitleProvider> get() = subtitleProviderList.toList()
     /** 登记外部回调链接的处理（见 [DeepLinkHandler]） */
     fun deepLink(handler: DeepLinkHandler) { deepLinks += handler }
 
@@ -234,5 +305,6 @@ class ExtensionRegistry {
         deepLinks += other.deepLinks
         starts += other.starts
         doubanSources += other.doubanSources
+        subtitleProviderList += other.subtitleProviderList
     }
 }

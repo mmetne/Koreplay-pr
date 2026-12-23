@@ -572,6 +572,9 @@ fun DetailScreen(
                 tmdbId = 0,
                 onOpenTmdbPlot = {},
                 episodeMeta = state.episodeMeta,
+                subtitleAlternateTitle = state.tmdb?.title.orEmpty(),
+                subtitleYear = state.info?.year?.takeIf { it > 0 }
+                    ?: state.tmdb?.year?.toIntOrNull(),
                 modifier = playerModifier,
             )
         }
@@ -802,6 +805,10 @@ fun DetailScreen(
                                     onDismiss = { playerSheet = PlayerSheet.None },
                                     showKey = showKey,
                                     episodeMeta = state.episodeMeta,
+                                    subtitleTitle = state.effectiveInfo?.name.orEmpty(),
+                                    subtitleAlternateTitle = state.tmdb?.title.orEmpty(),
+                                    subtitleYear = state.effectiveInfo?.year?.takeIf { it > 0 }
+                                        ?: state.tmdb?.year?.toIntOrNull(),
                                 )
 
                                 DetailInlineSlot.Intro -> state.effectiveInfo?.let { info ->
@@ -875,6 +882,9 @@ fun DetailScreen(
                 state.tmdb?.let { onOpenTmdbPlot(it.tmdbId, it.isMovie, it.title) }
             },
             episodeMeta = state.episodeMeta,
+            subtitleAlternateTitle = state.tmdb?.title.orEmpty(),
+            subtitleYear = state.effectiveInfo?.year?.takeIf { it > 0 }
+                ?: state.tmdb?.year?.toIntOrNull(),
             sheetAnchorTop = if (inlineHost) {
                 statusTop + LocalConfiguration.current.screenWidthDp.dp * 9f / 16f
             } else {
