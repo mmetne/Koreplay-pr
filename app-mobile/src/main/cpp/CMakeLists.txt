@@ -26,9 +26,9 @@ if(KOREPLAY_OLLVM_ABI_LIST AND ANDROID_ABI IN_LIST KOREPLAY_OLLVM_ABI_LIST)
     # 这些 ABI 的 guard 由混淆工具链单独编译，其余 ABI 仍在这里编
     message(STATUS "mobile_guard for ${ANDROID_ABI} 交给混淆工具链：${KOREPLAY_OLLVM_ABI_LIST}")
 else()
-    # debug 构建无签名材料时不生成 guard_wb.h/guard_material.h，跳过防篡改库；
-    # release 构建由 mobile-protection.gradle 传入 MOBILE_GUARD_MATERIAL_DIR 后照常编译。
-    if(MOBILE_GUARD_MATERIAL_DIR AND EXISTS "${MOBILE_GUARD_MATERIAL_DIR}/guard_material.h")
+    # 无签名材料时 mobile-protection.gradle 只生成空桩 guard_material.h，不生成 guard_wb.h；
+    # 故以 guard_wb.h 是否存在作为判断：debug 跳过防篡改库，release 照常编译。
+    if(MOBILE_GUARD_MATERIAL_DIR AND EXISTS "${MOBILE_GUARD_MATERIAL_DIR}/guard_wb.h")
         add_library(mobile_guard SHARED mobile_guard.cpp guard_cipher.cpp)
         target_compile_options(mobile_guard PRIVATE -fvisibility=hidden -fvisibility-inlines-hidden -O2
             -ffile-prefix-map==. -ffile-prefix-map==.)

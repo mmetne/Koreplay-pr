@@ -516,7 +516,7 @@ private fun SubtitleSheetContent(
                 }
             }
         PanelChip("归零", selected = session.subtitleDelay == 0L) {
-            session.setSubtitleDelay(0)
+            session.applySubtitleDelay(0)
             SubtitleChoiceStore.updateDelay(searchContext, 0)
         }
     }

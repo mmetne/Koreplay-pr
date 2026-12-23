@@ -254,7 +254,7 @@ internal fun OnlineSubtitleSection(
                     if (mounted == null) {
                         Toast.makeText(context, "这条字幕下载失败，换一条试试", Toast.LENGTH_SHORT).show()
                     } else {
-                        session.setSubtitleDelay(0)
+                        session.applySubtitleDelay(0)
                         session.selectExternalSubtitle(mounted, candidate.title)
                         SubtitleChoiceStore.remember(searchContext, mounted, candidate.title, 0)
                         Toast.makeText(context, "字幕已挂载，对不上用时间轴偏移微调", Toast.LENGTH_SHORT).show()
@@ -308,7 +308,7 @@ internal fun LocalSubtitleImportSection(
             if (mounted == null) {
                 Toast.makeText(context, "字幕文件导入失败", Toast.LENGTH_SHORT).show()
             } else {
-                session.setSubtitleDelay(0)
+                session.applySubtitleDelay(0)
                 session.selectExternalSubtitle(mounted.first, mounted.second)
                 SubtitleChoiceStore.remember(searchContext, mounted.first, mounted.second, 0)
                 onMounted()
@@ -356,7 +356,7 @@ internal fun RememberedSubtitleEffect(session: PlayerSession, searchContext: Sub
         if (searchContext == null || key == null) return@LaunchedEffect
         if (session.externalSubtitleUrl.isNotBlank()) return@LaunchedEffect
         val choice = SubtitleChoiceStore.recall(searchContext) ?: return@LaunchedEffect
-        session.setSubtitleDelay(choice.delayMs)
+        session.applySubtitleDelay(choice.delayMs)
         session.selectExternalSubtitle(choice.path, choice.label)
     }
 }

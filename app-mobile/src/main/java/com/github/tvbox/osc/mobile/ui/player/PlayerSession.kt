@@ -1097,10 +1097,10 @@ class PlayerSession(context: Context) : SeamlessQueueDriver {
     }
 
     /** 字幕时间轴偏移，正数延后 */
-    fun shiftSubtitle(deltaMs: Long) = setSubtitleDelay(subtitleDelay + deltaMs)
+    fun shiftSubtitle(deltaMs: Long) = applySubtitleDelay(subtitleDelay + deltaMs)
 
     /** 直接设置字幕时间轴偏移（毫秒，正数延后）；在线字幕挂载/恢复记忆时用 */
-    fun setSubtitleDelay(delayMs: Long) {
+    fun applySubtitleDelay(delayMs: Long) {
         subtitleDelay = delayMs.coerceIn(-10_000L, 10_000L)
         subtitleView.setSubtitleDelay(subtitleDelay.toInt())
         videoView.mediaPlayer.installedExo()?.setInternalSubtitleDelay(subtitleDelay.toInt())
